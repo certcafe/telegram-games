@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>사다리타기</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:linear-gradient(135deg,#0a0a1a,#1a1a3a);color:#fff;font-family:'Malgun Gothic',sans-serif;text-align:center;min-height:100vh;overflow-x:hidden}
+.top{padding:15px;background:rgba(0,0,0,.3)}
+h1{color:#ffd700;font-size:20px}
+.canvas-wrap{margin:10px auto;overflow-x:auto}
+canvas{display:block;margin:0 auto}
+.btn{display:inline-block;margin:8px;padding:14px 30px;border:none;border-radius:50px;font-size:16px;font-weight:bold;color:#fff;cursor:pointer;transition:transform .2s}
+.btn:active{transform:scale(0.93)}
+.btn-go{background:linear-gradient(135deg,#e74c3c,#c0392b);box-shadow:0 4px 15px rgba(231,76,60,.5)}
+.btn-go:disabled{background:#555;box-shadow:none;cursor:not-allowed}
+.result{margin:10px;padding:15px;border-radius:12px;font-size:16px;font-weight:bold;display:none;text-align:left;max-width:350px;margin:10px auto}
+.result.show{display:block;background:rgba(39,174,96,.2);border:1px solid #27ae60;animation:pop .4s ease}
+.setup{padding:10px}
+.setup input{width:60%;padding:10px;border-radius:8px;border:1px solid #444;background:#1a1a2e;color:#fff;font-size:14px;margin:3px}
+.setup button{padding:8px 16px;border:none;border-radius:8px;background:#3498db;color:#fff;font-size:13px;cursor:pointer;margin:3px}
+.picks{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:10px;padding:0 10px}
+.pick-btn{padding:10px 18px;border:2px solid #444;border-radius:12px;background:rgba(255,255,255,.05);color:#fff;font-size:15px;cursor:pointer;transition:all .2s}
+.pick-btn:hover{border-color:#ffd700}
+.pick-btn.taken{border-color:#27ae60;background:rgba(39,174,96,.2);cursor:default}
+.pick-btn.mine{border-color:#e74c3c;background:rgba(231,76,60,.2)}
+@keyframes pop{0%{transform:scale(0.8);opacity:0}100%{transform:scale(1);opacity:1}}
+</style>
+</head>
+<body>
+<div class="top"><h1>🪜 사다리타기</h1></div>
+
+<div class="setup" id="setupArea">
+  <input type="text" id="resultInput" placeholder="결과 입력 (예: 당첨)">
+  <button onclick="addResult()">추가</button>
+  <button onclick="clearAll()">초기화</button>
+  <div id="resultList" style="margin:8px;font-size:13px;color:#aaa"></div>
+</div>
+
+<div class="canvas-wrap">
+  <canvas id="ladder"></canvas>
+</div>
+
+<div class="picks" id="pickArea"></div>
+
+<button class="btn btn-go" id="goBtn" onclick="startLadder()" disabled>🚀 시작!</button>
+<div class="result" id="resultBox"></div>
+
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script>
+const COLORS = [
+  '#e74c3c','#3498db','#2ecc71','#f1c40f',
+  '#9b59b6','#e67e22','#1abc9c','#ec6496',
+  '#95a542','#34495e'
+];
+
+let results = [];
+let bridges = [];
+let myPick = -1;
+let running = false;
+
+const RAIL_GAP = 70, ROW_H = 45, TOP = 50, SIDE = 40, BOT = 50;
+let NUM = 0, ROWS = 0;
+
+function generateBridges() {
+  ROWS = Math.max(4, Math.min(NUM + 2, 7));
+  bridges = [];
+  for (let r = 0; r < ROWS; r++) {
+    let row = [];
+    let prev = false;
+    for (let c = 0; c < NUM - 1; c++) {
+      if (!prev && Math.random() > 0.35) {
+        row.push(true); prev = true;
+      } else {
+        row.push(false); prev = false;
+      }
+    }
+    bridges.push(row);
+  }
+}
+
+function tracePath(start) {
+  let path = [{r:0, c:start}];
+  let pos = start;
+  for (let ri = 0; ri < bridges.length; ri++) {
+    if (pos < NUM-1 && bridges[ri][pos]) {
+      path.push({r:ri+1, c:pos});
+      pos++;
+      path.push({r:ri+1, c:pos});
+    } else if (pos > 0 && bridges[ri][pos-1]) {
+      path.push({r:ri+1, c:pos});
+      pos--;
+      path.push({r:ri+1, c:pos});
+    } else {
+      path.push({r:ri+1, c:pos});
+    }
+  }
+  return {path, end: pos};
+}
+
+function pos(c, r) {
+  return {
+    x: SIDE + c * RAIL_GAP,
+    y: r === 0 ? TOP : TOP + r * ROW_H
+  };
+}
+
+function drawBase(canvas) {
+  const W = SIDE*2 + (NUM-1)*RAIL_GAP;
+  const H = TOP + ROWS*ROW_H + BOT;
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+
+  // 배경
+  const bg = ctx.createLinearGradient(0,0,0,H);
+  bg.addColorStop(0,'#0f0f1e');
+  bg.addColorStop(1,'#1a1a35');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0,0,W,H);
+
+  // 레일
+  for (let i = 0; i < NUM; i++) {
+    const x = SIDE + i*RAIL_GAP;
+    ctx.strokeStyle = '#555';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x, TOP);
+    ctx.lineTo(x, TOP + ROWS*ROW_H);
+    ctx.stroke();
+
+    // 상단 원
+    ctx.beginPath();
+    ctx.arc(x, TOP-15, 14, 0, Math.PI*2);
+    ctx.fillStyle = COLORS[i%COLORS.length];
+    ctx.fill();
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(i+1, x, TOP-15);
+  }
+
+  // 다리
+  for (let ri = 0; ri < bridges.length; ri++) {
+    const y = TOP + (ri+1)*ROW_H;
+    for (let ci = 0; ci < bridges[ri].length; ci++) {
+      if (bridges[ri][ci]) {
+        const x1 = SIDE + ci*RAIL_GAP;
+        const x2 = SIDE + (ci+1)*RAIL_GAP;
+        ctx.strokeStyle = '#666';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(x1, y);
+        ctx.lineTo(x2, y);
+        ctx.stroke();
+        // 연결점
+        ctx.beginPath(); ctx.arc(x1, y, 3, 0, Math.PI*2); ctx.fillStyle='#888'; ctx.fill();
+        ctx.beginPath(); ctx.arc(x2, y, 3, 0, Math.PI*2); ctx.fill();
+      }
+    }
+  }
+
+  // 하단 결과 박스
+  for (let i = 0; i < NUM; i++) {
+    const x = SIDE + i*RAIL_GAP;
+    const y = TOP + ROWS*ROW_H + 20;
+    ctx.fillStyle = 'rgba(255,255,255,0.05)';
+    ctx.strokeStyle = '#444';
+    ctx.lineWidth = 1;
+    roundRect(ctx, x-25, y-12, 50, 24, 6);
+    ctx.fillStyle = '#888';
+    ctx.font = '12px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('?', x, y);
+  }
+
+  return ctx;
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x+r, y);
+  ctx.arcTo(x+w, y, x+w, y+h, r);
+  ctx.arcTo(x+w, y+h, x, y+h, r);
+  ctx.arcTo(x, y+h, x, y, r);
+  ctx.arcTo(x, y, x+w, y, r);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+}
+
+function animatePath(pathData, color, callback) {
+  const canvas = document.getElementById('ladder');
+  const ctx = canvas.getContext('2d');
+  const path = pathData.path;
+  let step = 0;
+
+  function frame() {
+    if (step >= path.length - 1) {
+      callback();
+      return;
+    }
+
+    const from = pos(path[step].c, path[step].r);
+    const to = pos(path[step+1].c, path[step+1].r);
+
+    // 경로 선
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 4;
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 8;
+    ctx.beginPath();
+    ctx.moveTo(from.x, from.y);
+    ctx.lineTo(to.x, to.y);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    // 공
+    const p = pos(path[step+1].c, path[step+1].r);
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 8, 0, Math.PI*2);
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    step++;
+    setTimeout(frame, 120);
+  }
+  frame();
+}
+
+function revealResults(pathResults) {
+  const canvas = document.getElementById('ladder');
+  const ctx = canvas.getContext('2d');
+
+  for (let i = 0; i < NUM; i++) {
+    const x = SIDE + i*RAIL_GAP;
+    const y = TOP + ROWS*ROW_H + 20;
+    const result = results[i];
+
+    let color = '#888';
+    for (const pr of pathResults) {
+      if (pr.end === i) { color = pr.color; break; }
+    }
+
+    ctx.fillStyle = color === '#888' ? 'rgba(255,255,255,0.05)' : color + '33';
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.5;
+    roundRect(ctx, x-28, y-14, 56, 28, 6);
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 11px Malgun Gothic, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(result.substring(0,5), x, y);
+  }
+
+  // 결과 박스
+  const box = document.getElementById('resultBox');
+  let html = '🪜 사다리 결과<br><br>';
+  for (const pr of pathResults) {
+    html += `<span style="color:${pr.color}">🏆 ${pr.pick+1}번 → 『${results[pr.end]}』</span><br>`;
+  }
+  box.innerHTML = html;
+  box.classList.add('show');
+
+  // 텔레그램 전송
+  if (window.Telegram && Telegram.WebApp) {
+    const data = pathResults.map(pr => ({pick: pr.pick+1, result: results[pr.end]}));
+    Telegram.WebApp.sendData(JSON.stringify({type:'ladder', results: data}));
+  }
+}
+
+function startLadder() {
+  if (running || myPick < 0) return;
+  running = true;
+  document.getElementById('goBtn').disabled = true;
+
+  const canvas = document.getElementById('ladder');
+  drawBase(canvas);
+
+  // 셔플된 결과 순서
+  const order = [...Array(NUM).keys()];
+  for (let i = order.length-1; i > 0; i--) {
+    const j = Math.floor(Math.random()*(i+1));
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  // results를 order로 재배치
+  const shuffled = order.map(i => results[i]);
+  results = shuffled;
+
+  const pathData = tracePath(myPick);
+  const color = COLORS[myPick % COLORS.length];
+
+  animatePath(pathData, color, () => {
+    revealResults([{pick: myPick, end: pathData.end, color}]);
+    running = false;
+  });
+}
+
+function addResult() {
+  const input = document.getElementById('resultInput');
+  const val = input.value.trim();
+  if (!val) return;
+  results.push(val);
+  input.value = '';
+  NUM = results.length;
+  updateUI();
+}
+
+function clearAll() {
+  results = [];
+  NUM = 0;
+  myPick = -1;
+  bridges = [];
+  running = false;
+  document.getElementById('resultBox').classList.remove('show');
+  updateUI();
+}
+
+function updateUI() {
+  // 결과 목록
+  document.getElementById('resultList').textContent =
+    results.length ? '결과: ' + results.join(', ') : '';
+
+  // 사다리 그리기
+  if (NUM >= 2) {
+    generateBridges();
+    drawBase(document.getElementById('ladder'));
+
+    // 선택 버튼
+    let html = '';
+    for (let i = 0; i < NUM; i++) {
+      const cls = myPick === i ? 'pick-btn mine' : 'pick-btn';
+      html += `<div class="${cls}" onclick="pickNum(${i})" style="border-color:${COLORS[i%COLORS.length]}">${i+1}번</div>`;
+    }
+    document.getElementById('pickArea').innerHTML = html;
+  } else {
+    document.getElementById('pickArea').innerHTML = '';
+    const canvas = document.getElementById('ladder');
+    canvas.width = 300; canvas.height = 100;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#1a1a2e';
+    ctx.fillRect(0,0,300,100);
+    ctx.fillStyle = '#666';
+    ctx.font = '14px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('결과를 2개 이상 추가하세요', 150, 50);
+  }
+
+  document.getElementById('goBtn').disabled = myPick < 0 || NUM < 2;
+}
+
+function pickNum(n) {
+  if (running) return;
+  myPick = n;
+  updateUI();
+}
+
+// URL 파라미터
+const params = new URLSearchParams(window.location.search);
+const preset = params.get('items');
+if (preset) {
+  results = preset.split(',').map(s => decodeURIComponent(s.trim())).filter(s => s);
+  NUM = results.length;
+  if (NUM >= 2) {
+    document.getElementById('setupArea').style.display = 'none';
+    generateBridges();
+    drawBase(document.getElementById('ladder'));
+    let html = '';
+    for (let i = 0; i < NUM; i++) {
+      html += `<div class="pick-btn" onclick="pickNum(${i})" style="border-color:${COLORS[i%COLORS.length]}">${i+1}번</div>`;
+    }
+    document.getElementById('pickArea').innerHTML = html;
+  }
+}
+
+updateUI();
+
+if(window.Telegram&&Telegram.WebApp){Telegram.WebApp.expand();Telegram.WebApp.ready();}
+</script>
+</body>
+</html>

@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>돌림판</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:linear-gradient(135deg,#0a0a1a,#1a1a3a);color:#fff;font-family:'Malgun Gothic',sans-serif;text-align:center;min-height:100vh;overflow:hidden}
+.top{padding:15px;background:rgba(0,0,0,.3)}
+h1{color:#ffd700;font-size:20px}
+.canvas-wrap{position:relative;margin:10px auto;width:320px;height:320px}
+canvas{display:block;margin:0 auto}
+.arrow{position:absolute;top:-8px;left:50%;transform:translateX(-50%);width:0;height:0;border-left:14px solid transparent;border-right:14px solid transparent;border-top:28px solid #e74c3c;filter:drop-shadow(0 2px 4px rgba(0,0,0,.5));z-index:10}
+.btn{display:block;margin:15px auto;padding:16px 50px;border:none;border-radius:50px;font-size:20px;font-weight:bold;color:#fff;cursor:pointer;transition:transform .2s}
+.btn:active{transform:scale(0.93)}
+.btn-spin{background:linear-gradient(135deg,#e74c3c,#c0392b);box-shadow:0 4px 15px rgba(231,76,60,.5)}
+.btn-spin:disabled{background:#555;box-shadow:none;cursor:not-allowed}
+.result{margin:10px;padding:15px;border-radius:12px;font-size:18px;font-weight:bold;display:none}
+.result.show{display:block;background:linear-gradient(135deg,#27ae60,#2ecc71);animation:pop .4s ease}
+.setup{padding:15px}
+.setup input{width:70%;padding:10px;border-radius:8px;border:1px solid #444;background:#1a1a2e;color:#fff;font-size:14px;margin:5px}
+.setup button{padding:8px 20px;border:none;border-radius:8px;background:#3498db;color:#fff;font-size:14px;cursor:pointer;margin:5px}
+.items{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin:10px;max-height:60px;overflow:auto}
+.item{padding:4px 10px;border-radius:15px;font-size:12px;color:#fff}
+@keyframes pop{0%{transform:scale(0.5);opacity:0}100%{transform:scale(1);opacity:1}}
+</style>
+</head>
+<body>
+<div class="top"><h1>🎡 돌림판</h1></div>
+
+<div class="setup" id="setupArea">
+  <input type="text" id="itemInput" placeholder="항목 입력 후 추가">
+  <button onclick="addItem()">추가</button>
+  <button onclick="clearItems()">초기화</button>
+  <div class="items" id="itemList"></div>
+</div>
+
+<div class="canvas-wrap">
+  <div class="arrow"></div>
+  <canvas id="wheel" width="320" height="320"></canvas>
+</div>
+
+<button class="btn btn-spin" id="spinBtn" onclick="spin()" disabled>🎡 돌리기</button>
+<div class="result" id="result"></div>
+
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script>
+const COLORS = [
+  '#e74c3c','#3498db','#2ecc71','#f1c40f',
+  '#9b59b6','#e67e22','#1abc9c','#ec6496',
+  '#95a542','#34495e','#c0392b','#2980b9'
+];
+
+let items = [];
+let spinning = false;
+let angle = 0;
+
+const canvas = document.getElementById('wheel');
+const ctx = canvas.getContext('2d');
+const CX = 160, CY = 160, R = 145;
+
+function drawWheel(currentAngle) {
+  ctx.clearRect(0, 0, 320, 320);
+  const n = items.length;
+  if (n === 0) {
+    ctx.fillStyle = '#222';
+    ctx.beginPath(); ctx.arc(CX, CY, R, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = '#666';
+    ctx.font = '16px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('항목을 추가하세요', CX, CY);
+    return;
+  }
+  const arc = (Math.PI * 2) / n;
+
+  // 그림자
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.5)';
+  ctx.shadowBlur = 15;
+  ctx.beginPath(); ctx.arc(CX, CY, R+4, 0, Math.PI*2);
+  ctx.fillStyle = '#b8860b'; ctx.fill();
+  ctx.restore();
+
+  // 세그먼트
+  for (let i = 0; i < n; i++) {
+    const startAngle = currentAngle + i * arc - Math.PI/2;
+    ctx.beginPath();
+    ctx.moveTo(CX, CY);
+    ctx.arc(CX, CY, R, startAngle, startAngle + arc);
+    ctx.closePath();
+    ctx.fillStyle = COLORS[i % COLORS.length];
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // 텍스트
+    ctx.save();
+    ctx.translate(CX, CY);
+    ctx.rotate(startAngle + arc / 2);
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 13px Malgun Gothic, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const label = items[i].length > 6 ? items[i].substring(0,6) : items[i];
+    ctx.fillText(label, R * 0.6, 0);
+    ctx.restore();
+  }
+
+  // 중심
+  ctx.beginPath(); ctx.arc(CX, CY, 22, 0, Math.PI*2);
+  ctx.fillStyle = '#1a1a2e'; ctx.fill();
+  ctx.strokeStyle = '#ffd700'; ctx.lineWidth = 3; ctx.stroke();
+  ctx.fillStyle = '#ffd700';
+  ctx.font = 'bold 10px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('SPIN', CX, CY);
+}
+
+function addItem() {
+  const input = document.getElementById('itemInput');
+  const val = input.value.trim();
+  if (!val) return;
+  items.push(val);
+  input.value = '';
+  renderItems();
+  drawWheel(angle);
+  document.getElementById('spinBtn').disabled = items.length < 2;
+}
+
+function clearItems() {
+  items = [];
+  renderItems();
+  drawWheel(0);
+  document.getElementById('spinBtn').disabled = true;
+  document.getElementById('result').classList.remove('show');
+}
+
+function renderItems() {
+  const list = document.getElementById('itemList');
+  list.innerHTML = items.map((item, i) =>
+    `<span class="item" style="background:${COLORS[i%COLORS.length]}">${item}</span>`
+  ).join('');
+}
+
+function spin() {
+  if (spinning || items.length < 2) return;
+  spinning = true;
+  document.getElementById('spinBtn').disabled = true;
+  document.getElementById('result').classList.remove('show');
+
+  const n = items.length;
+  const arc = (Math.PI * 2) / n;
+  const resultIdx = Math.floor(Math.random() * n);
+
+  // 목표 각도: 화살표(상단)가 결과 세그먼트 중앙
+  const targetAngle = -(resultIdx * arc + arc / 2);
+  const totalRotation = Math.PI * 2 * 5 + ((targetAngle % (Math.PI*2)) + Math.PI*2) % (Math.PI*2);
+
+  const duration = 4000;
+  const start = performance.now();
+
+  function animate(now) {
+    const elapsed = now - start;
+    const t = Math.min(elapsed / duration, 1);
+    // cubic ease-out
+    const ease = 1 - Math.pow(1 - t, 3);
+    angle = totalRotation * ease;
+    drawWheel(angle);
+
+    if (t < 1) {
+      requestAnimationFrame(animate);
+    } else {
+      spinning = false;
+      document.getElementById('spinBtn').disabled = false;
+      const res = document.getElementById('result');
+      res.textContent = '🎉 결과: ' + items[resultIdx];
+      res.classList.add('show');
+
+      // 텔레그램으로 결과 전송
+      if (window.Telegram && Telegram.WebApp) {
+        Telegram.WebApp.sendData(JSON.stringify({
+          type: 'wheel',
+          result: items[resultIdx],
+          index: resultIdx
+        }));
+      }
+    }
+  }
+  requestAnimationFrame(animate);
+}
+
+// URL 파라미터로 항목 받기
+const params = new URLSearchParams(window.location.search);
+const preset = params.get('items');
+if (preset) {
+  items = preset.split(',').map(s => decodeURIComponent(s.trim())).filter(s => s);
+  renderItems();
+  document.getElementById('spinBtn').disabled = items.length < 2;
+  if (items.length >= 2) document.getElementById('setupArea').style.display = 'none';
+}
+
+drawWheel(0);
+
+document.getElementById('itemInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter') addItem();
+});
+
+if(window.Telegram&&Telegram.WebApp){Telegram.WebApp.expand();Telegram.WebApp.ready();}
+</script>
+</body>
+</html>

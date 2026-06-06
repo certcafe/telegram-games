@@ -1,1 +1,31 @@
-<h1>test</h1>
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>윰락실</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:linear-gradient(135deg,#0a0a1a,#1a1a3a);color:#fff;font-family:'Malgun Gothic',sans-serif;text-align:center;min-height:100vh;padding:30px 20px}
+h1{color:#ffd700;font-size:28px;margin:20px 0 30px}
+.btn{display:block;margin:15px auto;padding:22px;border-radius:16px;font-size:20px;font-weight:bold;color:#fff;text-decoration:none;width:80%;max-width:300px;transition:transform .2s,box-shadow .2s}
+.btn:active{transform:scale(0.95)}
+.btn-wheel{background:linear-gradient(135deg,#e74c3c,#f39c12);box-shadow:0 4px 15px rgba(231,76,60,.4)}
+.btn-ladder{background:linear-gradient(135deg,#2980b9,#27ae60);box-shadow:0 4px 15px rgba(39,174,96,.4)}
+.sub{color:#888;font-size:13px;margin-top:40px}
+</style>
+</head>
+<body>
+<h1>🎪 윰락실</h1>
+<a href="wheel.html" class="btn btn-wheel">🎡 돌림판</a>
+<a href="ladder.html" class="btn btn-ladder">🪜 사다리타기</a>
+<p class="sub">Telegram Mini App</p>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script>
+if(window.Telegram&&Telegram.WebApp){
+  Telegram.WebApp.expand();
+  Telegram.WebApp.ready();
+}
+</script>
+</body>
+</html>
